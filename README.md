@@ -1,55 +1,67 @@
-# WhatsApp AI Agent for n8n — with lead capture and human handoff
+# Automação comercial inteligente
 
-A production-shaped, MIT-licensed n8n workflow template that turns a WhatsApp Business number into an AI agent: it answers customer questions with an LLM, remembers the conversation per sender, hands off to a human when asked (or when the AI is unsure), and logs every new lead — all inside n8n, no external SaaS bot platform.
+Fluxo de atendimento por WhatsApp para n8n. Uma mensagem de texto gera uma resposta contextual e atualiza o cadastro comercial do remetente. A equipe pode ordenar os contatos por intenção de compra sem criar uma linha nova a cada interação.
 
-Built and maintained by [Automaziot AI](https://automaziot.ai/en), an Israeli agency that ships [WhatsApp AI agents](https://automaziot.ai/en/services/whatsapp-agent) for small businesses in production. This template is the generic, reusable skeleton of that architecture.
+## Como funciona
 
-## What it does
+O [workflow importável](whatsapp-ai-agent-lead-capture.json) recebe o desafio GET e as notificações POST da API do WhatsApp. O agente usa um modelo compatível com OpenAI e memória por remetente. Um pedido de atendimento humano pode seguir para o Slack, desativado por padrão. Mensagens sem texto recebem uma orientação específica.
 
-- **WhatsApp Business Cloud API webhook** (Meta) — including the `hub.challenge` GET verification handled in the same workflow (one webhook node + an IF branch, the pattern real community templates use).
-- **AI agent with memory** — n8n's LangChain Agent node + Window Buffer Memory keyed on the WhatsApp sender ID, so each customer gets their own conversation context. Works with OpenAI or any OpenAI-compatible API (set the Base URL in the credential).
-- **Language-aware** — the system prompt instructs the agent to answer in the customer's language (tested prompt handles Hebrew/English switching).
-- **Human handoff** — triggers on customer keywords (`agent`, `human`, `נציג`, …) *or* when the AI itself signals low confidence via a `HANDOFF_NEEDED` marker (stripped before the customer sees anything). Ships with a disabled-by-default Slack notification node you can point anywhere.
-- **Lead capture** — appends sender, extracted name, first message, and timestamp to Google Sheets; swapping Sheets for any CRM webhook is a one-node change (documented).
-- **Non-text safety** — images/audio/stickers get a polite "text only" reply instead of crashing the flow.
-
-## Quick start
-
-1. Import `whatsapp-ai-agent-lead-capture.json` into n8n (v1.3+).
-2. Create the 4 credentials (WhatsApp token via HTTP Header Auth, OpenAI-compatible key, Google Sheets, optional Slack).
-3. Configure your Meta app's webhook to the workflow's production URL with your verify token.
-4. Edit the system prompt in the **AI Agent** node — the placeholder marks exactly what to change.
-
-Full walkthrough — Meta app setup, webhook verification mechanics, credential details, CRM swap, memory caveats: **[docs/SETUP.md](docs/SETUP.md)**.
-
-## Architecture
-
-```
-WhatsApp Webhook (GET+POST)
- ├─ GET  → verify hub.challenge → respond
- └─ POST → ack → has message? → text?
-                                 ├─ no  → polite text-only reply
-                                 └─ yes → AI Agent (chat model + per-sender memory)
-                                           ├─ handoff needed? → notify team (disabled by default) + handoff reply
-                                           └─ normal → send AI reply via Cloud API
-                                          → log lead to Google Sheets / your CRM
+```mermaid
+flowchart TD
+    W[Webhook WhatsApp] --> V{Verificação GET?}
+    V -->|Sim| C[Validar token e devolver desafio]
+    V -->|Não| A[Confirmar recebimento e extrair mensagem]
+    A --> T{Texto?}
+    T -->|Não| F[Orientação de formato]
+    T -->|Sim| L[Agente com memória]
+    L --> H[Preparar resposta e eventual encaminhamento]
+    H --> R[WhatsApp Cloud API]
+    F --> R
+    H --> Q[Qualificação em JavaScript]
+    Q --> S[Google Sheets por sender_wa_id]
 ```
 
-23 nodes (18 functional + 5 documentation sticky notes). Validated with n8n's workflow validator (0 errors) and load-tested against a live n8n v1.x instance.
+## Qualificação e deduplicação
 
-## Honest limitations (read before production)
+O novo nó `Qualificar contato` remove a formatação do número, valida de 8 a 15 dígitos, normaliza acentos e calcula uma pontuação por mensagem. Intenção de compra vale 50 pontos, consulta de preço vale 30 e urgência vale 20. A partir de 30 o contato vira `interessado` e a partir de 70 vira `prioritario`. Uma expressão de recusa prevalece e define `nao_contatar` com zero pontos.
 
-- Free-form replies only work inside WhatsApp's **24-hour customer service window**; outside it you need approved template messages (not included here).
-- Graph API version is pinned (`v22.0` at publish time) — Meta deprecates versions on a schedule; bump the URL in **Send WhatsApp Reply**.
-- New WhatsApp Business numbers have messaging tier limits.
-- The template was validated structurally and against a live n8n instance, but your Meta app, token scopes, and phone-number setup are yours to test end-to-end.
+| Mensagem sintética | Pontos | Classificação |
+| --- | ---: | --- |
+| Olá | 0 | informativo |
+| Qual o preço? | 30 | interessado |
+| Quero fechar o orçamento agora | 100 | prioritario |
+| Não quero contratar agora | 0 | nao_contatar |
 
-## Why we open-sourced this
+A operação `appendOrUpdate` usa `sender_wa_id` como chave e guarda a última mensagem. O nó neutraliza prefixos de fórmulas antes da gravação. A pontuação é uma heurística, sujeita a falsos positivos. A marcação de recusa descreve a mensagem atual. Para campanhas, mantenha um registro persistente de descadastro. Gravações simultâneas em Sheets podem competir. Para unicidade transacional, use um banco com restrição única.
 
-Most "WhatsApp bot" content stops at hello-world. The gap between that and something a business can actually run — verification handling, per-sender memory, handoff, lead logging, non-text safety — is exactly the part nobody publishes. This is that part.
+## Instalação e configuração
 
-Questions or a use case that doesn't fit? Open an issue. If you need this built, customized, and connected to your CRM/ads stack as a done-for-you service: [automaziot.ai](https://automaziot.ai/en/services/whatsapp-agent).
+Com Node.js 22 ou superior e Docker Compose v2, execute em um terminal POSIX.
 
-## License
+```sh
+git clone https://github.com/ocezao/automacao-comercial-inteligente.git
+cd automacao-comercial-inteligente
+node --test
+cp .env.example .env
+```
 
-[MIT](LICENSE) © 2026 Automaziot AI
+Defina `N8N_ENCRYPTION_KEY` em `.env` com uma chave longa e aleatória e guarde-a para reabrir as credenciais. `GENERIC_TIMEZONE` vem configurada para São Paulo. Execute `docker compose up -d` e abra http://localhost:5678. Uma instalação existente do n8n também pode importar o JSON.
+
+1. Importe o fluxo. Edite o token de verificação, o bloco `SYSTEM_PROMPT` e as credenciais dos nós de IA e WhatsApp. Mantenha os segredos no gerenciador de credenciais do n8n.
+2. Crie a aba `Leads` com os cabeçalhos `timestamp`, `sender_wa_id`, `name`, `last_message`, `score` e `stage`. Formate a coluna do remetente como texto. Conecte a credencial Google e selecione a planilha.
+3. Para um ensaio, execute o nó de qualificação com `{"senderId":"5511999990000","senderName":"Teste","messageText":"Qual o preço?"}`. Confira a saída antes de conectar canais reais.
+4. Para receber a Meta, configure uma URL HTTPS e valide a assinatura do corpo POST antes de encaminhá-lo ao webhook. O desafio GET verifica o cadastro inicial. Veja também [os passos de integração originais](docs/SETUP.md). A estrutura da planilha desta versão é a indicada acima.
+
+## Testes e segurança
+
+Os oito testes de `node --test` passaram. Eles executam o JavaScript extraído do JSON, verificam as conexões do fluxo, a chave de atualização, a pontuação e o tratamento de fórmulas. O ensaio local usou apenas dados sintéticos. Importação no n8n, mensagens reais, modelo, Slack e gravações concorrentes no Sheets precisam de validação com as respectivas contas.
+
+Limite a retenção de mensagens e o acesso à planilha. O fluxo processa a primeira mensagem do evento e a memória em janela tem duração limitada.
+
+## Origem, licença e manutenção
+
+Adaptação independente de [automaziot/n8n-whatsapp-ai-agent](https://github.com/automaziot/n8n-whatsapp-ai-agent), a partir do [commit fb6923f](https://github.com/automaziot/n8n-whatsapp-ai-agent/commit/fb6923fc15c06655f8493796c4a3ae93ad859be7). O histórico da branch de origem e o aviso de copyright de Automaziot AI (automaziot.ai) estão preservados. Distribuição sob a [licença MIT](LICENSE). Ao redistribuir cópias ou partes substanciais, inclua o aviso de copyright e o texto da licença.
+
+**Mantenedor da adaptação** — Cesar Augusto Machado · [GitHub](https://github.com/ocezao) · [LinkedIn](https://www.linkedin.com/in/cesarmachadoia/)
+
+Desenvolvimento assistido por IA. As mudanças desta versão estão descritas acima e registradas nos commits posteriores à base original.
