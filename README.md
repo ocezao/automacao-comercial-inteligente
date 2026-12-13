@@ -1,6 +1,25 @@
 # Automação comercial inteligente
 
-Fluxo de atendimento por WhatsApp para n8n. Uma mensagem de texto gera uma resposta contextual e atualiza o cadastro comercial do remetente. A equipe pode ordenar os contatos por intenção de compra sem criar uma linha nova a cada interação.
+[![Validação em main](https://github.com/ocezao/automacao-comercial-inteligente/actions/workflows/validacao.yml/badge.svg?branch=main)](https://github.com/ocezao/automacao-comercial-inteligente/actions/workflows/validacao.yml)
+
+Fluxo n8n para priorizar pedidos de atendimento no WhatsApp e atualizar uma linha por remetente no Google Sheets. A pontuação combina intenção de compra, preço e urgência.
+
+[Nó de qualificação](https://github.com/ocezao/automacao-comercial-inteligente/commit/4a6228ff55189a5d3e9736c48a2aac0655fb1d1f) · [Demonstração local](https://github.com/ocezao/automacao-comercial-inteligente/commit/bb9f4e9168d76ecec976b2ca138035028270a308) · [Testes](test/qualificacao.test.cjs) · [Execução de referência](https://github.com/ocezao/automacao-comercial-inteligente/actions/runs/49121144536)
+
+## Quatro mensagens, dois contatos
+
+O atendimento, a memória de conversa e a integração com o WhatsApp vieram da base original. Nesta versão, uma regra determinística qualifica a mensagem em paralelo com o envio da resposta. Assim, a classificação pode ser reproduzida sem consultar o modelo.
+
+Execute `node demo.cjs` na raiz com Node.js 22 ou superior. O [exemplo](demo.cjs) carrega o código do próprio nó do workflow. Um mapa em memória representa as atualizações por remetente.
+
+| Contato | Mensagem | Pontos | Resultado |
+| --- | --- | ---: | --- |
+| A | Qual o preço? | 30 | Cria como interessado |
+| A, agora sem pontuação no telefone | Quero contratar hoje | 70 | Atualiza para prioritário |
+| B | Quero fechar o orçamento agora | 100 | Cria como prioritário |
+| B | Não quero contratar agora | 0 | Atualiza para não contatar |
+
+A simulação verifica o estado final dos dois contatos. A resposta automática segue em outro ramo do fluxo. A classificação de recusa, sozinha, não impede o envio dessa resposta.
 
 ## Como funciona
 
@@ -42,6 +61,7 @@ Com Node.js 22 ou superior e Docker Compose v2, execute em um terminal POSIX.
 git clone https://github.com/ocezao/automacao-comercial-inteligente.git
 cd automacao-comercial-inteligente
 node --test
+node demo.cjs
 cp .env.example .env
 ```
 
