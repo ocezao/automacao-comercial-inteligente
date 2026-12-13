@@ -1,5 +1,5 @@
 {
-  "name": "WhatsApp AI Agent with Lead Capture",
+  "name": "Automação comercial inteligente",
   "nodes": [
     {
       "id": "28ea11a0-298f-4a79-ad68-adffb2ef955c",
@@ -512,17 +512,31 @@
       "waitBetweenTries": 3000
     },
     {
+      "id": "506f4c5b-e63b-421a-b42a-85328f8693db",
+      "name": "Qualificar contato",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2580,
+        260
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// O telefone identifica o contato. Não converta para número no Sheets.\nconst senderId = String($json.senderId ?? '').replace(/[()\\s+.-]/g, '');\nif (!/^[1-9]\\d{7,14}$/.test(senderId)) {\n  throw new Error('Identificador de WhatsApp inválido');\n}\n\nconst text = String($json.messageText ?? '').normalize('NFD')\n  .replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst intent = /\\b(comprar|contratar|assinar|agendar|fechar)\\b/.test(text);\nconst price = /\\b(precos?|valores?|valor|orcamento|proposta|custa|quanto)\\b/.test(text);\nconst urgency = /\\b(hoje|agora|urgente|esta semana)\\b/.test(text);\nconst optOut = /\\b(descadastrar|cancelar|parar|pare|nao quero|sem interesse)\\b/.test(text);\nconst score = optOut ? 0 : Number(intent) * 50 + Number(price) * 30 + Number(urgency) * 20;\nlet stage = 'informativo';\nif (score >= 30) stage = 'interessado';\nif (score >= 70) stage = 'prioritario';\nif (optOut) stage = 'nao_contatar';\n\nfunction safeCell(value) {\n  const cell = String(value ?? '');\n  return /^\\s*[=+@-]/.test(cell) ? \"'\" + cell : cell;\n}\n\nreturn { json: {\n  senderId,\n  senderName: safeCell($json.senderName),\n  lastMessage: safeCell($json.messageText),\n  score,\n  stage,\n} };"
+      }
+    },
+    {
       "id": "ea0f0604-e998-4f0e-9afb-a831f95baff9",
       "name": "Log Lead to Google Sheets",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        2600,
+        2840,
         260
       ],
       "parameters": {
         "resource": "sheet",
-        "operation": "append",
+        "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
           "mode": "id",
@@ -541,7 +555,9 @@
             "timestamp": "={{ $now.toISO() }}",
             "sender_wa_id": "={{ $json.senderId }}",
             "name": "={{ $json.senderName }}",
-            "first_message": "={{ $json.messageText }}"
+            "last_message": "={{ $json.lastMessage }}",
+            "score": "={{ $json.score }}",
+            "stage": "={{ $json.stage }}"
           },
           "schema": [
             {
@@ -572,8 +588,26 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "first_message",
-              "displayName": "first_message",
+              "id": "last_message",
+              "displayName": "last_message",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "type": "number",
+              "required": false,
+              "display": true,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "stage",
+              "displayName": "stage",
               "type": "string",
               "required": false,
               "display": true,
@@ -588,7 +622,7 @@
           "convertFieldsToString": false
         },
         "options": {
-          "valueInputMode": "USER_ENTERED"
+          "cellFormat": "RAW"
         }
       },
       "onError": "continueRegularOutput",
@@ -670,7 +704,7 @@
         780
       ],
       "parameters": {
-        "content": "## 5) Send reply + lead capture\nBoth branches converge on one HTTP Request node that POSTs to the WhatsApp Cloud API using YOUR business phone_number_id (extracted from the incoming payload) — not the customer's number.\nAuth: create a generic 'Header Auth' credential named e.g. 'WhatsApp Cloud API Token' with Name=Authorization, Value=Bearer <your permanent access token>.\n\nLead capture appends one row per real text conversation. Swap the Google Sheets node for a CRM webhook (HTTP Request/your CRM's node) — see SETUP-DRAFT.md.",
+        "content": "## 5) Send reply + lead capture\nBoth branches converge on one HTTP Request node that POSTs to the WhatsApp Cloud API using YOUR business phone_number_id (extracted from the incoming payload) — not the customer's number.\nAuth: create a generic 'Header Auth' credential named e.g. 'WhatsApp Cloud API Token' with Name=Authorization, Value=Bearer <your permanent access token>.",
         "height": 300,
         "width": 560,
         "color": 5
@@ -847,7 +881,7 @@
             "index": 0
           },
           {
-            "node": "Log Lead to Google Sheets",
+            "node": "Qualificar contato",
             "type": "main",
             "index": 0
           }
@@ -859,6 +893,17 @@
         [
           {
             "node": "Send WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualificar contato": {
+      "main": [
+        [
+          {
+            "node": "Log Lead to Google Sheets",
             "type": "main",
             "index": 0
           }
