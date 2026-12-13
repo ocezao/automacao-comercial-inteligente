@@ -11,6 +11,7 @@ jobs:
         with:
           node-version: 22
       - run: node --test
+      - run: node demo.cjs
       - run: docker compose config -q
         env:
           N8N_ENCRYPTION_KEY: ephemeral-ci-only
